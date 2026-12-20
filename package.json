@@ -1,0 +1,1 @@
+{"description":"Servidor multiplayer inicial do Bichos da Bagunça: salas privadas com código para amigos.","engines":{"node":">=18"},"main":"src/server.js","name":"bichos-da-bagunca-multiplayer","private":true,"scripts":{"start":"node src/server.js","test":"node --test test/multiplayer.test.js"},"version":"0.1.0"}

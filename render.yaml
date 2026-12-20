@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: pets-dos-cria-servidor
+    runtime: node
+    plan: free
+    buildCommand: echo sem build
+    startCommand: node src/server.js
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: NODE_VERSION
+        value: 20
