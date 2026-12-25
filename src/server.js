@@ -16,8 +16,9 @@ const { acceptKey, WsConnection } = require('./ws');
 
 const PROTOCOL_VERSION = 1;
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sem I, L, O, 0, 1
-const MODES = ['solo', 'teams', 'race', 'mission'];
-const MAPS = ['ringue-festa', 'conves-pirata', 'lago-congelado'];
+const MODES = ['solo', 'teams', 'race', 'mission',
+  'snake-normal', 'snake-futebol', 'snake-sobrevivencia', 'snake-rei', 'snake-corrida'];
+const MAPS = ['ringue-festa', 'conves-pirata', 'lago-congelado', 'campo-futebol', 'pista-corrida'];
 const BOT_NAMES = ['Bia', 'Teco', 'Luna', 'Pingo', 'Nina', 'Zeca', 'Mel', 'Ravi'];
 const BOT_CHARACTERS = ['cachorro', 'gata', 'pato', 'coelha', 'tubarao', 'dino', 'panda', 'raposa'];
 
@@ -430,6 +431,7 @@ class GameServer {
       case 'configure_room': return this._configureRoom(client, msg);
       case 'start_game': return this._startGame(client, msg);
       case 'input': return this._input(client, msg);
+      case 'state': return this._state(client, msg);
       case 'end_game': return this._endGame(client, msg);
       case 'back_to_lobby': return this._backToLobby(client);
       default: return this._error(client, 'UNKNOWN_TYPE');
@@ -451,7 +453,7 @@ class GameServer {
       hostId: null,
       mode: 'solo',
       map: 'ringue-festa',
-      fillBots: true,
+      fillBots: false,
       targetTotal: 8,
       durationSec: 120,
       players: new Map(),
@@ -655,6 +657,8 @@ class GameServer {
     for (const p of room.players.values()) {
       p.lastSeq = -1;
       p.lastInput = null;
+      p.lastState = null;
+      p.lastStateSeq = -1;
     }
     const startsAt = Date.now() + this.options.countdownMs;
     this._broadcast(room, {
@@ -697,6 +701,7 @@ class GameServer {
         connected: p.connected,
         seq: p.lastSeq,
         input: p.lastInput,
+        state: p.lastState || null,
       })),
     });
   }
@@ -729,6 +734,40 @@ class GameServer {
         grab: buttons.grab === true,
       },
       t: typeof msg.t === 'number' && Number.isFinite(msg.t) ? msg.t : null,
+      receivedAt: Date.now(),
+    };
+  }
+
+  // Estado da cobra (Snake Rush): o cliente manda posicao/angulo/tamanho a
+  // ~12x/s e o servidor valida limites e retransmite no snapshot. Sem
+  // fisica no servidor nesta etapa; colisao continua no cliente.
+  _state(client, msg) {
+    const { room, player } = this._myPlayer(client);
+    if (!room || !player) return this._error(client, 'NOT_IN_ROOM');
+    if (room.phase !== 'playing') return this._error(client, 'INVALID_PHASE');
+    const seq = msg.seq;
+    const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+    if (!Number.isInteger(seq) || seq < 0 ||
+        !num(msg.x, -100000, 100000) || !num(msg.y, -100000, 100000) ||
+        !num(msg.angle, -Math.PI * 4, Math.PI * 4) ||
+        !num(msg.len, 0, 100000) || !num(msg.score, 0, 100000000)) {
+      return this._error(client, 'INVALID_INPUT');
+    }
+    if (seq <= (player.lastStateSeq ?? -1)) return;
+    const slug = (v) => (typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(v) ? v : null);
+    player.lastStateSeq = seq;
+    player.lastState = {
+      seq,
+      x: Math.round(msg.x * 10) / 10,
+      y: Math.round(msg.y * 10) / 10,
+      angle: Math.round(msg.angle * 1000) / 1000,
+      len: Math.round(msg.len),
+      score: Math.round(msg.score),
+      alive: msg.alive !== false,
+      boosting: msg.boosting === true,
+      skin: slug(msg.skin),
+      head: slug(msg.head),
+      hair: slug(msg.hair),
       receivedAt: Date.now(),
     };
   }
@@ -768,6 +807,8 @@ class GameServer {
       p.ready = room.hostId === p.id;
       p.lastSeq = -1;
       p.lastInput = null;
+      p.lastState = null;
+      p.lastStateSeq = -1;
     }
     this._broadcastState(room);
   }
